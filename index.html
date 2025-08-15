@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+  <title>Hanoi IQ Test</title>
+  <meta name="theme-color" content="#111111">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <style>
+    :root{--bg:#f7efe8;--ink:#222;--muted:#6b6b6b;--base:#dad2cc;}
+    *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,system-ui,Segoe UI,Roboto,Helvetica,Arial}
+    header{padding:16px 12px 8px;text-align:center}
+    h1{margin:0;font-size:24px} h2{margin:6px 0 0;font-size:18px}
+    p{margin:6px auto 0;max-width:620px;color:var(--muted)}
+    .hud{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:8px 0}
+    .hud .card{background:#fff;border:1px solid #eee;border-radius:10px;padding:8px 12px;min-width:96px;text-align:center}
+    .hud b{display:block}
+    .controls{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:8px}
+    button,select{border:1px solid #e0d9d2;border-radius:10px;background:#fff;padding:9px 12px;font-size:16px}
+    .board{position:relative;height:56vh;min-height:360px;max-height:560px;margin:0 10px;background:#f2ebe4;border:1px solid #e8e2dd;border-radius:14px}
+    .base{position:absolute;left:4%;right:4%;bottom:8%;height:20%;background:var(--base);border-radius:10px}
+    .pegs{position:absolute;inset:0 0 8% 0;display:flex;justify-content:space-evenly;align-items:flex-end;padding:0 10px}
+    .peg{position:relative;width:30%;height:100%;display:flex;align-items:flex-end;justify-content:center;padding-bottom:7%}
+    .rod{position:absolute;bottom:20%;width:14px;height:64%;background:linear-gradient(#cfc8c1,#a19c96);border-radius:999px}
+    .slot{position:absolute;inset:0;border-radius:14px}
+    .slot.sel{outline:3px solid #65a8ff66}
+    .stack{position:absolute;bottom:20%;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;pointer-events:none}
+    .disc{height:28px;border-radius:22px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.15), inset 0 2px 0 rgba(255,255,255,.35), 0 2px 0 rgba(0,0,0,.07);width:var(--w,60%)}
+    .c1{background:#4A90E2} .c2{background:#F5C04E} .c3{background:#4CAF50} .c4{background:#E53935} .c5{background:#9C27B0} .c6{background:#FF7043}
+    .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 12px;border-radius:999px;opacity:0;transition:opacity .25s}
+    .toast.show{opacity:1}
+  </style>
+</head>
+<body>
+<header>
+  <h1>IQ TEST – Türme von Hanoi</h1>
+  <h2>Bewege alle Scheiben auf Turm 3</h2>
+  <p>Regel: Nie eine größere Scheibe auf eine kleinere legen. Tippe Start-Turm, dann Ziel-Turm.</p>
+</header>
+
+<div class="hud">
+  <div class="card"><b id="moves">0</b>Züge</div>
+  <div class="card"><b id="best">0</b>Optimal</div>
+  <div class="controls">
+    <select id="count">
+      <option value="4" selected>4 Scheiben</option>
+      <option value="3">3</option><option value="5">5</option><option value="6">6</option>
+    </select>
+    <button id="restart">Neu</button>
+    <button id="undo">Zurück</button>
+  </div>
+</div>
+
+<div class="board">
+  <div class="base"></div>
+  <div class="pegs" id="pegs"></div>
+</div>
+
+<div class="toast" id="toast">Ungültig</div>
+
+<script>
+if('serviceWorker' in navigator){navigator.serviceWorker.register('./sw.js');}
+(function(){
+  var pegsEl=document.getElementById('pegs');
+  var movesEl=document.getElementById('moves');
+  var bestEl=document.getElementById('best');
+  var toast=document.getElementById('toast');
+  var towers, moves, n, selected=null, history=[];
+
+  function showToast(msg){toast.textContent=msg; toast.classList.add('show'); setTimeout(function(){toast.classList.remove('show')},800);}
+  function buildPegs(){
+    pegsEl.innerHTML='';
+    for(var i=0;i<3;i++){
+      var p=document.createElement('div');
+      p.className='peg';
+      p.dataset.index=i;
+      p.innerHTML='<div class="rod"></div><div class="slot"></div><div class="stack"></div>';
+      pegsEl.appendChild(p);
+    }
+    var slots=document.querySelectorAll('.slot');
+    for(var j=0;j<slots.length;j++){
+      slots[j].addEventListener('click', function(e){
+        var idx=Number(e.target.parentElement.dataset.index);
+        onTap(idx);
+      });
+    }
+  }
+  function init(count){
+    n=count||4;
+    towers=[[],[],[]];
+    for(var i=n;i>=1;i--) towers[0].push(i);
+    moves=0; history=[]; selected=null;
+    movesEl.textContent=moves;
+    bestEl.textContent=Math.pow(2,n)-1;
+    render();
+  }
+  function render(){
+    for(var i=0;i<3;i++){
+      var s=pegsEl.children[i].querySelector('.stack');
+      s.innerHTML='';
+      for(var j=0;j<towers[i].length;j++){
+        var size=towers[i][j];
+        var d=document.createElement('div');
+        d.className='disc c'+(size<=6?size:6);
+        d.style.setProperty('--w', (40+size*10)+'%');
+        s.appendChild(d);
+      }
+    }
+    var slots=document.querySelectorAll('.slot');
+    for(var k=0;k<slots.length;k++) slots[k].classList.remove('sel');
+    if(selected!==null) pegsEl.children[selected].querySelector('.slot').classList.add('sel');
+  }
+  function onTap(idx){
+    if(selected===null){
+      if(!towers[idx].length){ showToast('Turm ist leer'); return; }
+      selected=idx; render(); return;
+    }
+    if(idx===selected){ selected=null; render(); return; }
+    move(selected, idx);
+    selected=null; render(); checkWin();
+  }
+  function move(from,to){
+    var a=towers[from], b=towers[to];
+    var x=a[a.length-1], y=b[b.length-1];
+    if(x===undefined){ showToast('Kein Stein'); return false; }
+    if(y!==undefined && x>y){ showToast('Ungültiger Zug'); return false; }
+    a.pop(); b.push(x);
+    history.push([from,to]);
+    moves++; movesEl.textContent=moves;
+    return true;
+  }
+  function undo(){
+    var last=history.pop(); if(!last) return;
+    var from=last[0], to=last[1];
+    var x=towers[to].pop(); towers[from].push(x);
+    moves--; if(moves<0)moves=0; movesEl.textContent=moves; render();
+  }
+  function checkWin(){
+    if(towers[2].length===n){ showToast('Geschafft! Züge: '+moves+' (Optimal: '+(Math.pow(2,n)-1)+')'); }
+  }
+  buildPegs(); init(4);
+  document.getElementById('restart').addEventListener('click', function(){ init(n); });
+  document.getElementById('undo').addEventListener('click', undo);
+  document.getElementById('count').addEventListener('change', function(e){ init(Number(e.target.value)); });
+})();</script>
+</body>
+</html>
